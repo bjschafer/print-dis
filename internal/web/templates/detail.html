@@ -35,7 +35,7 @@
   <section class="panel">
     <header class="panel-head">{{template "icon" "sliders"}}<h2>Details</h2></header>
     {{if canEdit .User $r}}
-    <form method="post" action="/requests/{{$r.ID}}" class="panel-body request-form">
+    <form method="post" action="/requests/{{$r.ID}}" class="panel-body request-form" data-guard="You changed this request but haven't saved it."{{if .Errors}} data-guard-dirty{{end}}>
       <input type="hidden" name="csrf" value="{{.CSRF}}">
       {{template "request_fields" .}}
       <div class="actions"><button class="primary">{{template "icon" "check"}}Save changes</button></div>
@@ -87,7 +87,7 @@
     <p class="muted">No files attached.</p>
     {{end}}
     {{if .CanUpload}}
-    <form method="post" action="/requests/{{.Request.ID}}/files?csrf={{.CSRF}}" enctype="multipart/form-data" class="upload-form" data-upload>
+    <form method="post" action="/requests/{{.Request.ID}}/files?csrf={{.CSRF}}" enctype="multipart/form-data" class="upload-form" data-upload data-guard="The files you picked haven't been uploaded.">
       <label class="dropzone">{{template "icon" "upload"}}<span>Add files</span>
         <input type="file" name="file" multiple required accept="{{fileAccept}}">
       </label>
@@ -149,7 +149,7 @@
     <div class="panel-body">
     {{template "thread" .}}
     {{if canComment .User $r}}
-    <form method="post" action="/requests/{{$r.ID}}/comments" hx-post="/requests/{{$r.ID}}/comments" hx-target="#thread-events" hx-swap="outerHTML" data-reset-on-success class="comment-form">
+    <form method="post" action="/requests/{{$r.ID}}/comments" hx-post="/requests/{{$r.ID}}/comments" hx-target="#thread-events" hx-swap="outerHTML" data-reset-on-success class="comment-form" data-guard="Your comment hasn't been sent.">
       <input type="hidden" name="csrf" value="{{.CSRF}}">
       <label><span class="sr-only">Add a comment</span><textarea name="body" rows="3" required maxlength="5000" placeholder="Add a comment…"></textarea></label>
       <button class="primary">{{template "icon" "chat"}}Send</button>

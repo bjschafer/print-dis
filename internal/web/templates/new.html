@@ -5,7 +5,7 @@
 <div class="form-layout">
   <section class="panel">
     <header class="panel-head">{{template "icon" "cube"}}<h2>Request</h2></header>
-    <form method="post" {{if .FilesEnabled}}action="/requests?csrf={{.CSRF}}" enctype="multipart/form-data" data-upload{{else}}action="/requests"{{end}} class="panel-body request-form">
+    <form method="post" {{if .FilesEnabled}}action="/requests?csrf={{.CSRF}}" enctype="multipart/form-data" data-upload{{else}}action="/requests"{{end}} class="panel-body request-form" data-guard="This request hasn't been filed yet."{{if .Errors}} data-guard-dirty{{end}}>
       <input type="hidden" name="csrf" value="{{.CSRF}}">
       {{if .FetchImage}}<input type="hidden" name="fetch_image" value="1">{{end}}
       {{with .Clone}}<input type="hidden" name="clone_from" value="{{.ID}}">{{end}}

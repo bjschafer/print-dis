@@ -2,6 +2,11 @@
 (function () {
   "use strict";
   const csrf = () => document.body.dataset.csrf || "";
+  // saved holds each guarded form's state as the page showed it; leaving is
+  // set once the page is on its way out and should not ask (unsaved work,
+  // at the end).
+  const saved = new WeakMap();
+  let leaving = false;
 
   // Filter bars submit on change.
   document.addEventListener("change", (e) => {
@@ -246,6 +251,7 @@
   function init() {
     initBoard();
     initPickers();
+    initGuards();
     document.querySelectorAll("[data-col-toggle]").forEach((b) => { b.hidden = false; });
   }
   // The board keeps itself current: every 20s (browsers stretch that in a
@@ -336,6 +342,7 @@
     document.title = doc.title;
     document.body.replaceWith(document.adoptNode(doc.body));
     if (window.htmx) window.htmx.process(document.body);
+    leaving = false;
     init();
     window.scrollTo(0, 0);
   }
@@ -357,6 +364,7 @@
       bar.style.width = "0";
       text.textContent = msg;
       buttons.forEach((b) => { b.disabled = false; });
+      leaving = false;
     };
     buttons.forEach((b) => { b.disabled = true; });
     bar.style.width = "0";
@@ -377,7 +385,7 @@
     });
     xhr.addEventListener("load", () => {
       const to = xhr.getResponseHeader("HX-Redirect");
-      if (to) { location.assign(to); return; }
+      if (to) { leaving = true; location.assign(to); return; }
       if ((xhr.getResponseHeader("Content-Type") || "").startsWith("text/html")) { showPage(xhr.responseText); return; }
       fail(xhr.responseText.trim() || "The upload failed. Try again in a moment.");
     });
@@ -417,4 +425,80 @@
     const msg = img.parentElement.querySelector(".camera-msg");
     if (msg) msg.hidden = false;
   }, true);
+
+  // Unsaved work. Leaving a page with a [data-guard] form changed but not
+  // sent asks first: links and other forms get a dialog, and closing,
+  // reloading or going back get the browser's own prompt (iOS has none).
+  // A form shown again with errors (data-guard-dirty) is unsaved as it is.
+  function guardState(form) {
+    return JSON.stringify(Array.from(new FormData(form), ([k, v]) => [k, v instanceof File ? v.name : v]));
+  }
+  function initGuards() {
+    document.querySelectorAll("form[data-guard]").forEach((f) => saved.set(f, guardState(f)));
+  }
+  function unsaved(except) {
+    return Array.from(document.querySelectorAll("form[data-guard]")).find((f) =>
+      f !== except && (f.hasAttribute("data-guard-dirty") || saved.get(f) !== guardState(f)));
+  }
+  function confirmLeave(form, go) {
+    let dlg = document.getElementById("unsaved-dialog");
+    if (!dlg) {
+      dlg = document.createElement("dialog");
+      dlg.id = "unsaved-dialog";
+      dlg.className = "unsaved-dialog";
+      dlg.innerHTML = '<form method="dialog"><h2>Leave without saving?</h2><p></p><div class="actions">' +
+        '<button class="primary" value="stay" autofocus>Keep editing</button>' +
+        '<button class="danger" value="leave">Leave anyway</button></div></form>';
+      dlg.addEventListener("click", (e) => { if (e.target === dlg) dlg.close(); });
+      document.body.append(dlg);
+    }
+    dlg.querySelector("p").textContent = form.dataset.guard;
+    dlg.returnValue = "";
+    dlg.onclose = () => {
+      if (dlg.returnValue === "leave") {
+        leaving = true;
+        go();
+        return;
+      }
+      // Staying takes you to the button that saves it.
+      const bs = form.querySelectorAll("button");
+      if (bs.length) bs[bs.length - 1].focus();
+    };
+    dlg.showModal();
+  }
+  document.addEventListener("click", (e) => {
+    const a = e.target.closest("a[href]");
+    if (!a || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey ||
+      a.target === "_blank" || a.hasAttribute("download")) return;
+    const to = new URL(a.href, location.href);
+    if (to.hash && to.origin + to.pathname + to.search === location.origin + location.pathname + location.search) return;
+    const f = unsaved();
+    if (!f) return;
+    e.preventDefault();
+    confirmLeave(f, () => location.assign(a.href));
+  });
+  // Posting one form leaves the page, so it asks about the others. htmx
+  // forms (the comment box) stay on the page.
+  const staysOnPage = (form) => form.hasAttribute("hx-post") || form.method === "dialog";
+  document.addEventListener("submit", (e) => {
+    const form = e.target;
+    if (leaving || staysOnPage(form)) return;
+    const f = unsaved(form);
+    if (!f) return;
+    e.preventDefault();
+    const submitter = e.submitter;
+    confirmLeave(f, () => form.requestSubmit(submitter));
+  }, true);
+  // Registered last, so it sees whether an earlier handler sent the form
+  // by XHR instead (that sets leaving itself when it navigates).
+  document.addEventListener("submit", (e) => {
+    if (!e.defaultPrevented && !staysOnPage(e.target)) leaving = true;
+  });
+  window.addEventListener("beforeunload", (e) => {
+    if (leaving || !unsaved()) return;
+    e.preventDefault();
+    e.returnValue = "";
+  });
+  // Back to this page from the cache: it is not leaving any more.
+  window.addEventListener("pageshow", () => { leaving = false; });
 })();

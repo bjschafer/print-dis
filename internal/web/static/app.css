@@ -740,12 +740,20 @@ ol.steps li::before {
 .printer-forms .panel { margin: 0; }
 .src-chip { background: color-mix(in srgb, var(--s-printing) 16%, transparent); color: var(--s-printing); }
 
-/* ---------- camera ---------- */
-.camera-dialog {
-  width: min(96vw, 60rem); max-height: 94dvh; padding: 0; border: 1px solid var(--border-strong);
+/* ---------- dialogs ---------- */
+.camera-dialog, .unsaved-dialog {
+  padding: 0; border: 1px solid var(--border-strong);
   border-radius: var(--radius); background: var(--surface); color: var(--text); box-shadow: 0 20px 60px rgb(0 0 0 / .5);
 }
-.camera-dialog::backdrop { background: rgb(0 0 0 / .65); backdrop-filter: blur(3px); }
+.camera-dialog::backdrop, .unsaved-dialog::backdrop { background: rgb(0 0 0 / .65); backdrop-filter: blur(3px); }
+.unsaved-dialog { width: min(92vw, 26rem); }
+.unsaved-dialog form { padding: 1.1rem 1.2rem; }
+.unsaved-dialog h2 { font-size: 1.05rem; margin: 0 0 .4rem; }
+.unsaved-dialog p { margin: 0 0 .9rem; color: var(--muted); }
+.unsaved-dialog .actions { justify-content: flex-end; margin: 0; }
+
+/* ---------- camera ---------- */
+.camera-dialog { width: min(96vw, 60rem); max-height: 94dvh; }
 .camera-close { position: absolute; top: .55rem; right: .55rem; margin: 0; z-index: 2; }
 .camera-view { display: flex; flex-direction: column; }
 .camera-head { display: flex; align-items: center; gap: .7rem; padding: .75rem 3rem .75rem 1rem; border-bottom: 1px solid var(--border); }

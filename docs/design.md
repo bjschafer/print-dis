@@ -172,7 +172,7 @@ The look borrows from printer UIs like Fluidd and Bambuddy: dark by default (lig
 | `GET /board/version` | A short fingerprint of the cards the board would show this viewer under the given filters, polled by the board. |
 | `GET /requests` | Table of everything, including delivered and cancelled. Sortable; the same filters. |
 | `GET /requests/new` | New request form. Accepts `?url=` to prefill from a link (section 6), or `?from={id}` to clone a request (below). Admins get a "for" field to pick or create a person. |
-| `GET /requests/{id}` | Detail: all fields, eligible printers, comment thread, history. Edit in place, subject to section 2. A Clone button opens the new-request form copied from it. |
+| `GET /requests/{id}` | Detail: all fields, eligible printers, comment thread, history. Edit in place, subject to section 2. A Clone button opens the new-request form copied from it. With JavaScript, leaving this page or the new-request form with edits not saved, a comment not sent or files picked but not uploaded asks first: a dialog for links and other buttons on the page, the browser's own prompt for closing, reloading or going back (iOS Safari has none). |
 | `POST /requests/{id}/status` | Status change (admin; requesters may only cancel, or move their own from needs info back to requested). Records an event. |
 | `POST /requests/{id}/move` | Reorder within or across columns from a drag. Answers 204, or 200 when the request landed somewhere other than the column it was dropped in (your own request dropped on Ready is delivered), so the board takes the card off. |
 | `POST /requests/{id}/comments` | Add a comment. |
