@@ -25,11 +25,17 @@ func address(u *core.User) mail.Address {
 	return mail.Address{Name: u.Name, Address: *u.Email}
 }
 
-// notifyStatus emails the requester, when core.EmailsRequester says to,
-// about actor moving req (as it was before the move) to `to`. It runs after
-// the change is saved, and a failure here only logs.
+// notifyStatus emails about actor moving req (as it was before the move)
+// to `to`: the requester when core.EmailsRequester says to, the admins when
+// core.EmailsAdminsAnswered does. It runs after the change is saved, and a
+// failure here only logs.
 func (s *Server) notifyStatus(ctx context.Context, actor *core.User, req *core.Request, to core.Status) {
 	if s.Mailer == nil {
+		return
+	}
+	if core.EmailsAdminsAnswered(actor, req, req.Status, to) {
+		s.emailAdmins(ctx, actor, "Back to requested: "+req.Title,
+			fmt.Sprintf("%s has answered the question about %q and moved it back to Requested.\n\n%s\n", actor.Name, req.Title, s.requestURL(req.ID)))
 		return
 	}
 	requester, err := s.Store.GetUser(ctx, req.RequesterID)
@@ -63,15 +69,6 @@ func (s *Server) notifyNew(ctx context.Context, filer *core.User, reqs []*core.R
 	if s.Mailer == nil || len(reqs) == 0 {
 		return
 	}
-	users, err := s.Store.ListUsers(ctx)
-	if err != nil {
-		s.Log.Error("listing admins for email", "err", err)
-		return
-	}
-	to := core.NewRequestRecipients(filer, users)
-	if len(to) == 0 {
-		return
-	}
 	first := reqs[0]
 	who := filer.Name
 	if first.RequesterID != filer.ID {
@@ -90,11 +87,22 @@ func (s *Server) notifyNew(ctx context.Context, filer *core.User, reqs []*core.R
 			fmt.Fprintf(&b, "- %q, quantity %d: %s\n", r.Title, r.Quantity, s.requestURL(r.ID))
 		}
 	}
-	for _, u := range to {
+	s.emailAdmins(ctx, filer, subject, b.String())
+}
+
+// emailAdmins sends one message to core.AdminRecipients: every admin with
+// an email address except actor.
+func (s *Server) emailAdmins(ctx context.Context, actor *core.User, subject, body string) {
+	users, err := s.Store.ListUsers(ctx)
+	if err != nil {
+		s.Log.Error("listing admins for email", "err", err)
+		return
+	}
+	for _, u := range core.AdminRecipients(actor, users) {
 		s.Mailer.Enqueue(email.Message{
 			To:      address(&u),
 			Subject: subject,
-			Body:    b.String() + fmt.Sprintf(mailFooter, "because you are an admin."),
+			Body:    body + fmt.Sprintf(mailFooter, "because you are an admin."),
 		})
 	}
 }

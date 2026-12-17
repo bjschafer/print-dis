@@ -11,12 +11,21 @@ func EmailsRequester(actor, requester *User, from, to Status) bool {
 	return to == StatusReady || to == StatusNeedsInfo
 }
 
-// NewRequestRecipients are the people emailed when filer files a request:
-// every admin with an email address except the filer.
-func NewRequestRecipients(filer *User, users []User) []User {
+// EmailsAdminsAnswered reports whether the admins are emailed when actor
+// moves r from `from` to `to`: when a requester sends their own request
+// from needs info back to requested ("I've answered"). An admin doing it
+// to someone else's request already knows.
+func EmailsAdminsAnswered(actor *User, r *Request, from, to Status) bool {
+	return actor != nil && r != nil && r.RequesterID == actor.ID && from == StatusNeedsInfo && to == StatusRequested
+}
+
+// AdminRecipients are the people emailed about something actor did (filed
+// a request, answered a question): every admin with an email address
+// except actor.
+func AdminRecipients(actor *User, users []User) []User {
 	var out []User
 	for _, u := range users {
-		if u.IsAdmin && hasEmail(&u) && (filer == nil || u.ID != filer.ID) {
+		if u.IsAdmin && hasEmail(&u) && (actor == nil || u.ID != actor.ID) {
 			out = append(out, u)
 		}
 	}

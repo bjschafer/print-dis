@@ -274,9 +274,10 @@ So a script can file and track requests: the motivating case is walking the Voro
 
 Plain-text notifications through an SMTP relay: in the cluster, the Postfix at `smtp.smtp.svc.cluster.local:25`, which needs no authentication and relays out through Cloudflare. Email is off when `SMTP_ADDR` is unset, as in `make run`.
 
-- **Who is told what** (`core.EmailsRequester`, `core.NewRequestRecipients`):
+- **Who is told what** (`core.EmailsRequester`, `core.EmailsAdminsAnswered`, `core.AdminRecipients`):
   - The requester, when their request moves to ready ("ready for pickup") or needs info ("a question"), by the button, a drag or the API. Not when they made the change themselves, and not for other statuses. Your own request skips ready (section 3), so nobody is emailed about it.
   - Every admin with an email address, when someone files a request, except whoever filed it. A form split by color sends one email listing every request it filed.
+  - Every admin with an email address, when a requester moves their own request from needs info back to requested ("answered"). Not when an admin moves it back.
   - Someone with no email address (a placeholder filed without one) gets nothing.
 - **Never in the way.** Handlers put messages on an in-memory queue of 100 after the change is saved. One goroutine sends them, with a 30-second limit per attempt and three retries spread over about six minutes; a message that still fails, or does not fit in a full queue, is logged and dropped, and anything queued at shutdown is lost. There is no outbox table: a missed email is a nuisance, not lost data, since the board always has the truth.
 - **The message** is `text/plain` UTF-8 in quoted-printable, with `Auto-Submitted: auto-generated`. The subject is folded onto one line, so a title cannot add headers. It links to the request at `BASE_URL`. The relay replaces `Message-ID` itself.

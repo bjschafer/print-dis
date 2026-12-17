@@ -118,6 +118,30 @@ func TestStatusEmails(t *testing.T) {
 		t.Fatalf("placeholder ready: %d", code)
 	}
 	none("no email")
+
+	// The requester answering a question tells the admins; an admin moving
+	// it back does not.
+	knob := file("Knob", alice)
+	if code, _, _ := h.post("/requests/"+itoa(knob)+"/status", url.Values{"status": {"needs_info"}}); code != http.StatusSeeOther {
+		t.Fatalf("needs info: %d", code)
+	}
+	one("question")
+	if code, _, _ := h.as(alice).post("/requests/"+itoa(knob)+"/status", url.Values{"status": {"requested"}}); code != http.StatusSeeOther {
+		t.Fatalf("answered: %d", code)
+	}
+	got = one("answered")
+	if got.To.Address != *owner.Email || got.Subject != "Back to requested: Knob" || !strings.Contains(got.Body, "Alice has answered") ||
+		!strings.Contains(got.Body, h.s.Config.BaseURL.String()+"/requests/"+itoa(knob)) {
+		t.Errorf("answered email: %+v", got)
+	}
+	if code, _, _ := h.post("/requests/"+itoa(knob)+"/status", url.Values{"status": {"needs_info"}}); code != http.StatusSeeOther {
+		t.Fatalf("needs info again: %d", code)
+	}
+	one("second question")
+	if code, _, _ := h.post("/requests/"+itoa(knob)+"/status", url.Values{"status": {"requested"}}); code != http.StatusSeeOther {
+		t.Fatalf("admin moves back: %d", code)
+	}
+	none("admin moves back")
 }
 
 func TestNewRequestEmails(t *testing.T) {
