@@ -14,6 +14,7 @@ import (
 )
 
 var funcs = template.FuncMap{
+	"static": staticURL,
 	"dict": func(kv ...any) (map[string]any, error) {
 		if len(kv)%2 != 0 {
 			return nil, fmt.Errorf("dict: odd number of arguments")

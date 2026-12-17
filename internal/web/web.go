@@ -4,7 +4,9 @@ package web
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"embed"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"html/template"
@@ -35,6 +37,37 @@ var templateFS embed.FS
 
 //go:embed static
 var staticFS embed.FS
+
+// staticVersions maps each file under static to a short hash of its
+// contents. Pages link /static/<name>?v=<hash> (staticURL), so a deploy that
+// changes a file changes its URL and browsers fetch the new one at once,
+// while an unchanged file stays cached.
+var staticVersions = func() map[string]string {
+	sub, _ := fs.Sub(staticFS, "static")
+	out := map[string]string{}
+	_ = fs.WalkDir(sub, ".", func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		b, err := fs.ReadFile(sub, p)
+		if err != nil {
+			return err
+		}
+		sum := sha256.Sum256(b)
+		out[p] = hex.EncodeToString(sum[:6])
+		return nil
+	})
+	return out
+}()
+
+// staticURL is the versioned link to a file under static.
+func staticURL(name string) (string, error) {
+	v, ok := staticVersions[name]
+	if !ok {
+		return "", fmt.Errorf("no static file %q", name)
+	}
+	return "/static/" + name + "?v=" + v, nil
+}
 
 // Deps are the things the web layer needs.
 type Deps struct {
@@ -149,9 +182,20 @@ func (s *Server) readyz(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write([]byte("ok\n"))
 }
 
+// cacheStatic: a link with the file's current version (staticURL) is
+// cached for good. Anything else is checked with the server each time,
+// which answers 304 while the file is unchanged.
 func cacheStatic(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Cache-Control", "public, max-age=3600")
+		v, ok := staticVersions[r.URL.Path]
+		if ok {
+			w.Header().Set("ETag", `"`+v+`"`)
+		}
+		if ok && r.URL.Query().Get("v") == v {
+			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		} else {
+			w.Header().Set("Cache-Control", "no-cache")
+		}
 		h.ServeHTTP(w, r)
 	})
 }

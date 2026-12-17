@@ -17,11 +17,11 @@
 <meta name="apple-mobile-web-app-title" content="print-dis">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<link rel="stylesheet" href="/static/app.css">
+<link rel="stylesheet" href="{{static "app.css"}}">
 {{with .Theme}}<style>:root { {{.}} }</style>{{end}}
-<script src="/static/htmx.min.js" defer></script>
-<script src="/static/Sortable.min.js" defer></script>
-<script src="/static/app.js" defer></script>
+<script src="{{static "htmx.min.js"}}" defer></script>
+<script src="{{static "Sortable.min.js"}}" defer></script>
+<script src="{{static "app.js"}}" defer></script>
 </head>
 <body hx-headers='{"X-CSRF-Token": "{{.CSRF}}"}' data-csrf="{{.CSRF}}" class="{{if .User}}with-rail{{end}}">
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
