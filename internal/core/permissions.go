@@ -29,13 +29,17 @@ func CanCancel(u *User, r *Request) bool {
 	return isAdmin(u) || (owns(u, r) && requesterEditable(r.Status))
 }
 
-// CanSetStatus: admins may make any change; requesters may only cancel.
+// CanSetStatus: admins may make any change; requesters may cancel, and may
+// move their own from needs info back to requested once they have answered.
 func CanSetStatus(u *User, r *Request, to Status) bool {
 	if r == nil || !to.Valid() || r.Status == to {
 		return false
 	}
 	if to == StatusCancelled {
 		return CanCancel(u, r)
+	}
+	if r.Status == StatusNeedsInfo && to == StatusRequested && owns(u, r) {
+		return true
 	}
 	return isAdmin(u)
 }

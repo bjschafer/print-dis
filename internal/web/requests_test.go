@@ -275,6 +275,21 @@ func TestRequesterSeesOnlyOwn(t *testing.T) {
 	if code, _, _ := ha.post(loc+"/status", url.Values{"status": {"printing"}}); code != http.StatusForbidden {
 		t.Fatalf("status as requester: %d", code)
 	}
+	// Asked for more information, the owner may send it back to requested.
+	if code, _, _ := h.post(loc+"/status", url.Values{"status": {"needs_info"}}); code != http.StatusSeeOther {
+		t.Fatalf("needs info: %d", code)
+	}
+	_, body = ha.get(loc)
+	ha.mustContain(body, `name="status" value="requested"`)
+	if code, _, _ := hb.post(loc+"/status", url.Values{"status": {"requested"}}); code != http.StatusForbidden {
+		t.Fatalf("bob answering alice's: %d", code)
+	}
+	if code, _, _ := ha.post(loc+"/status", url.Values{"status": {"requested"}}); code != http.StatusSeeOther {
+		t.Fatalf("answered: %d", code)
+	}
+	if got, _ := h.store.GetRequest(context.Background(), r.ID); got.Status != core.StatusRequested {
+		t.Fatalf("status after answering: %s", got.Status)
+	}
 	// Owner may cancel before printing, then may no longer edit.
 	if code, _, _ := ha.post(loc+"/status", url.Values{"status": {"cancelled"}}); code != http.StatusSeeOther {
 		t.Fatalf("cancel: %d", code)

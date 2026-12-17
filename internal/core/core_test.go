@@ -169,7 +169,8 @@ func TestCanSetStatus(t *testing.T) {
 		for _, to := range Statuses {
 			r := &Request{RequesterID: alice.ID, Status: from}
 			wantAdmin := from != to
-			wantOwner := to == StatusCancelled && (from == StatusRequested || from == StatusNeedsInfo)
+			wantOwner := to == StatusCancelled && (from == StatusRequested || from == StatusNeedsInfo) ||
+				from == StatusNeedsInfo && to == StatusRequested
 			if got := CanSetStatus(admin, r, to); got != wantAdmin {
 				t.Errorf("admin %s->%s = %v", from, to, got)
 			}

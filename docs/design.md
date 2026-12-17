@@ -34,7 +34,7 @@ Sign-in is OIDC only, against Authentik at `https://login.cmdcentral.xyz`. There
 | Role | Who | Can do |
 |---|---|---|
 | Admin | The owner. Determined by membership of an Authentik group, read from the `groups` claim. | Everything: all requests, status changes, printers, people. |
-| Requester | Any other signed-in user. | Create requests. See only their own. Edit their own while the status is `requested` or `needs_info`. Comment on their own at any time. Cancel their own before `printing`. |
+| Requester | Any other signed-in user. | Create requests. See only their own. Edit their own while the status is `requested` or `needs_info`. Comment on their own at any time. Cancel their own before `printing`. Move their own from `needs_info` back to `requested` once they have answered. |
 
 A user row is created on first sign-in from the `sub`, `email` and `name` claims.
 
@@ -173,7 +173,7 @@ The look borrows from printer UIs like Fluidd and Bambuddy: dark by default (lig
 | `GET /requests` | Table of everything, including delivered and cancelled. Sortable; the same filters. |
 | `GET /requests/new` | New request form. Accepts `?url=` to prefill from a link (section 6), or `?from={id}` to clone a request (below). Admins get a "for" field to pick or create a person. |
 | `GET /requests/{id}` | Detail: all fields, eligible printers, comment thread, history. Edit in place, subject to section 2. A Clone button opens the new-request form copied from it. |
-| `POST /requests/{id}/status` | Status change (admin; requesters may only cancel). Records an event. |
+| `POST /requests/{id}/status` | Status change (admin; requesters may only cancel, or move their own from needs info back to requested). Records an event. |
 | `POST /requests/{id}/move` | Reorder within or across columns from a drag. Answers 204, or 200 when the request landed somewhere other than the column it was dropped in (your own request dropped on Ready is delivered), so the board takes the card off. |
 | `POST /requests/{id}/comments` | Add a comment. |
 | `POST /requests/{id}/files` | Upload one or more files (section 6a). |
