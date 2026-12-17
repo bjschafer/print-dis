@@ -33,6 +33,9 @@ var appIcons = []appIcon{
 	{path: "/icon-maskable-512.png", size: 512, scale: 0.8, purpose: "maskable", manifest: true},
 }
 
+// darkBackground is the dark theme's --bg in app.css.
+const darkBackground = "#0f1115"
+
 // pwaAssets renders the icons once per process: the accent cannot change
 // without a restart.
 type pwaAssets struct {
@@ -40,9 +43,14 @@ type pwaAssets struct {
 	icons map[string][]byte
 }
 
+// icon draws the logo in the dark theme's --accent on its background, like a
+// link in the app. An accent ground with dark ink would vanish in iOS's dark
+// home screen, which turns a light ground black but keeps the ink as it is.
 func (s *Server) icon(path string) []byte {
 	s.pwa.once.Do(func() {
-		bg, fg := parseHex(s.accent()), parseHex(textOn(s.accent()))
+		brand := parseHex(s.accent())
+		bg := parseHex(darkBackground)
+		fg := color.RGBA{mix(255, brand.R, 0.82), mix(255, brand.G, 0.82), mix(255, brand.B, 0.82), 255}
 		s.pwa.icons = make(map[string][]byte, len(appIcons))
 		for _, ic := range appIcons {
 			s.pwa.icons[ic.path] = renderIcon(ic.size, ic.scale, bg, fg)
@@ -80,8 +88,8 @@ func (s *Server) manifest(w http.ResponseWriter, _ *http.Request) {
 		"start_url":        "/",
 		"scope":            "/",
 		"display":          "standalone",
-		"background_color": "#0f1115",
-		"theme_color":      "#0f1115",
+		"background_color": darkBackground,
+		"theme_color":      darkBackground,
 		"icons":            icons,
 	})
 	w.Header().Set("Content-Type", "application/manifest+json")

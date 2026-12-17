@@ -52,11 +52,12 @@ func TestManifestAndIcons(t *testing.T) {
 		if got := strings.Join([]string{itoa(int64(b.Dx())), itoa(int64(b.Dy()))}, "x"); got != sizes {
 			t.Errorf("%s is %s, manifest says %s", src, got, sizes)
 		}
-		// Opaque accent at the corner; the logo's bed line in the text color.
-		if got := color.RGBAModel.Convert(img.At(0, 0)); got != (color.RGBA{0x1e, 0x3a, 0x8a, 255}) {
+		// The dark theme's background at the corner; the logo's bed line in
+		// its --accent, the accent mixed 82% with white.
+		if got := color.RGBAModel.Convert(img.At(0, 0)); got != (color.RGBA{0x0f, 0x11, 0x15, 255}) {
 			t.Errorf("%s corner = %v", src, got)
 		}
-		if got := color.RGBAModel.Convert(img.At(b.Dx()/2, b.Dy()*25/32)); got != (color.RGBA{255, 255, 255, 255}) && !strings.Contains(src, "maskable") {
+		if got := color.RGBAModel.Convert(img.At(b.Dx()/2, b.Dy()*25/32)); got != (color.RGBA{71, 93, 159, 255}) && !strings.Contains(src, "maskable") {
 			t.Errorf("%s bed line = %v", src, got)
 		}
 	}
