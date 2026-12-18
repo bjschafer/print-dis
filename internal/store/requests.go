@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -190,24 +191,49 @@ func (s *Store) GetRequestImage(ctx context.Context, id int64) ([]byte, string, 
 	return img, t, nil
 }
 
-// CreateRequest inserts each request at the end of its column, in one
+// slotPosition is where a request due neededBy goes when it enters column
+// status: in Requested, just after the last card (in board order) due the
+// same day or earlier, or at the top when there is none; everywhere else,
+// and when it has no date, at the end. Cards dragged to the top stay above
+// it unless it is due before every dated card. Request id, if already in the
+// column, is left out of the comparison.
+func slotPosition(ctx context.Context, tx pgx.Tx, status core.Status, neededBy *time.Time, id int64) (float64, error) {
+	if status != core.StatusRequested {
+		neededBy = nil
+	}
+	var pos float64
+	err := tx.QueryRow(ctx, `
+		with col as (select position, needed_by from requests where status = $1 and id <> $3),
+		prev as (select max(position) as p from col where needed_by <= $2::date)
+		select case
+			when $2::date is null then coalesce((select max(position) from col), 0) + 1
+			when prev.p is null then coalesce((select min(position) from col), 2) - 1
+			else coalesce((prev.p + (select min(position) from col where position > prev.p)) / 2, prev.p + 1)
+		end from prev`, status, neededBy, id).Scan(&pos)
+	return pos, err
+}
+
+// CreateRequest inserts each request where slotPosition puts it, in one
 // transaction, and fills in their IDs and timestamps. It returns
 // ErrDuplicate when a request's Key is already taken.
 func (s *Store) CreateRequest(ctx context.Context, rs ...*core.Request) error {
 	err := pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
 		for _, r := range rs {
-			err := tx.QueryRow(ctx, `
+			pos, err := slotPosition(ctx, tx, r.Status, r.NeededBy, 0)
+			if err != nil {
+				return err
+			}
+			err = tx.QueryRow(ctx, `
 				insert into requests (requester_id, created_by_id, title, quantity, printed_count, status, needed_by, timing, notes,
 					source_url, source_title, source_image, source_image_type, material, colors,
 					needs_multi_material, needs_enclosure, size_x_mm, size_y_mm, size_z_mm,
 					printer_id, project, external_key, position)
-				values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,
-					coalesce((select max(position) from requests where status = $6), 0) + 1)
+				values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24)
 				returning id, position, created_at, updated_at`,
 				r.RequesterID, r.CreatedByID, r.Title, r.Quantity, r.Printed, r.Status, r.NeededBy, r.Timing, r.Notes,
 				r.SourceURL, r.SourceTitle, r.SourceImage, r.SourceImageType, r.Material, colorsParam(r.Colors),
 				r.NeedsMultiMaterial, r.NeedsEnclosure, r.SizeX, r.SizeY, r.SizeZ,
-				r.PrinterID, r.Project, r.Key,
+				r.PrinterID, r.Project, r.Key, pos,
 			).Scan(&r.ID, &r.Position, &r.CreatedAt, &r.UpdatedAt)
 			if err != nil {
 				return err
@@ -222,10 +248,22 @@ func (s *Store) CreateRequest(ctx context.Context, rs ...*core.Request) error {
 }
 
 // UpdateRequest writes every editable column (not status or position) and
-// records an edit event with summary as its body, in one transaction.
+// records an edit event with summary as its body, in one transaction. A
+// request in Requested whose date changed is moved to its new slot
+// (slotPosition).
 func (s *Store) UpdateRequest(ctx context.Context, r *core.Request, byUser int64, summary string) error {
 	return pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `
+		var status core.Status
+		var redated bool
+		err := tx.QueryRow(ctx, `select status, needed_by is distinct from $2::date from requests where id = $1 for update`,
+			r.ID, r.NeededBy).Scan(&status, &redated)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `
 			update requests set requester_id=$2, title=$3, quantity=$4, printed_count=$5, needed_by=$6, timing=$7, notes=$8,
 				source_url=$9, source_title=$10, material=$11, colors=$12,
 				needs_multi_material=$13, needs_enclosure=$14,
@@ -234,12 +272,17 @@ func (s *Store) UpdateRequest(ctx context.Context, r *core.Request, byUser int64
 			r.ID, r.RequesterID, r.Title, r.Quantity, r.Printed, r.NeededBy, r.Timing, r.Notes,
 			r.SourceURL, r.SourceTitle, r.Material, colorsParam(r.Colors),
 			r.NeedsMultiMaterial, r.NeedsEnclosure,
-			r.SizeX, r.SizeY, r.SizeZ, r.PrinterID, r.Project)
-		if err != nil {
+			r.SizeX, r.SizeY, r.SizeZ, r.PrinterID, r.Project); err != nil {
 			return err
 		}
-		if tag.RowsAffected() == 0 {
-			return ErrNotFound
+		if redated && status == core.StatusRequested {
+			pos, err := slotPosition(ctx, tx, status, r.NeededBy, r.ID)
+			if err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `update requests set position = $2 where id = $1`, r.ID, pos); err != nil {
+				return err
+			}
 		}
 		if summary == "" {
 			return nil
@@ -248,19 +291,21 @@ func (s *Store) UpdateRequest(ctx context.Context, r *core.Request, byUser int64
 	})
 }
 
-// SetStatus changes status, moves the request to the end of the new column,
-// and records a status event. Moving into ready or delivered also marks
+// SetStatus changes status, puts the request where slotPosition says in the
+// new column, and records a status event. Moving into ready or delivered also marks
 // every copy printed (core.CompletesPrinting), with its own edit event.
 func (s *Store) SetStatus(ctx context.Context, id int64, to core.Status, byUser int64) error {
 	return pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
-		return setStatus(ctx, tx, id, to, byUser, nil)
+		return setStatus(ctx, tx, id, to, byUser)
 	})
 }
 
-func setStatus(ctx context.Context, tx pgx.Tx, id int64, to core.Status, byUser int64, position *float64) error {
+func setStatus(ctx context.Context, tx pgx.Tx, id int64, to core.Status, byUser int64) error {
 	var from core.Status
 	var quantity, printed int
-	if err := tx.QueryRow(ctx, `select status, quantity, printed_count from requests where id = $1 for update`, id).Scan(&from, &quantity, &printed); err != nil {
+	var neededBy *time.Time
+	if err := tx.QueryRow(ctx, `select status, quantity, printed_count, needed_by from requests where id = $1 for update`, id).
+		Scan(&from, &quantity, &printed, &neededBy); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		}
@@ -269,10 +314,12 @@ func setStatus(ctx context.Context, tx pgx.Tx, id int64, to core.Status, byUser 
 	if from == to {
 		return nil
 	}
-	if _, err := tx.Exec(ctx, `
-		update requests set status = $2, updated_at = now(),
-			position = coalesce($3, (select coalesce(max(position), 0) + 1 from requests where status = $2))
-		where id = $1`, id, to, position); err != nil {
+	pos, err := slotPosition(ctx, tx, to, neededBy, id)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `update requests set status = $2, updated_at = now(), position = $3 where id = $1`,
+		id, to, pos); err != nil {
 		return err
 	}
 	if err := addEvent(ctx, tx, id, byUser, core.EventStatus, core.StatusChangeBody(from, to)); err != nil {
@@ -291,7 +338,7 @@ func setStatus(ctx context.Context, tx pgx.Tx, id int64, to core.Status, byUser 
 // of request ids, which should include id). Ids not in the column are ignored.
 func (s *Store) Move(ctx context.Context, id int64, to core.Status, order []int64, byUser int64) error {
 	return pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
-		if err := setStatus(ctx, tx, id, to, byUser, nil); err != nil {
+		if err := setStatus(ctx, tx, id, to, byUser); err != nil {
 			return err
 		}
 		for i, rid := range order {

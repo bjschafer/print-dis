@@ -184,3 +184,105 @@ func TestReadyMarksEveryCopyPrinted(t *testing.T) {
 	}
 	check(cancelled.ID, 1, "printing -> cancelled")
 }
+
+func TestRequestedInDueDateOrder(t *testing.T) {
+	ctx := context.Background()
+	s := storetest.New(t)
+	admin, err := s.EnsureDevUser(ctx, "owner@example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	day := func(d int) *time.Time {
+		v := time.Date(2026, 12, d, 0, 0, 0, 0, time.UTC)
+		return &v
+	}
+	mk := func(title string, st core.Status, due *time.Time) *core.Request {
+		r := &core.Request{RequesterID: admin.ID, CreatedByID: admin.ID, Title: title, Quantity: 1,
+			Status: st, Timing: core.TimingFlexible, NeededBy: due}
+		if err := s.CreateRequest(ctx, r); err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	column := func(st core.Status, want ...string) {
+		t.Helper()
+		reqs, err := s.ListRequests(ctx, store.Filter{Statuses: []core.Status{st}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, r := range reqs {
+			got = append(got, r.Title)
+		}
+		if len(got) != len(want) {
+			t.Fatalf("%s = %q, want %q", st, got, want)
+		}
+		for i := range got {
+			if got[i] != want[i] {
+				t.Fatalf("%s = %q, want %q", st, got, want)
+			}
+		}
+	}
+
+	// Undated last; a second card due the same day goes after the first.
+	mk("d10", core.StatusRequested, day(10))
+	undated := mk("undated", core.StatusRequested, nil)
+	mk("d5", core.StatusRequested, day(5))
+	mk("d10b", core.StatusRequested, day(10))
+	d20 := mk("d20", core.StatusRequested, day(20))
+	column(core.StatusRequested, "d5", "d10", "d10b", "d20", "undated")
+
+	// Other columns keep taking cards at the end.
+	mk("p20", core.StatusPrinting, day(20))
+	mk("p5", core.StatusPrinting, day(5))
+	column(core.StatusPrinting, "p20", "p5")
+
+	// Moving into Requested slots the card by its date.
+	asked := mk("d7", core.StatusNeedsInfo, day(7))
+	if err := s.SetStatus(ctx, asked.ID, core.StatusRequested, admin.ID); err != nil {
+		t.Fatal(err)
+	}
+	column(core.StatusRequested, "d5", "d7", "d10", "d10b", "d20", "undated")
+
+	// A drag sticks: a card dragged to the top stays above new cards unless
+	// they are due before every dated card.
+	drag := func(id int64, top bool) {
+		t.Helper()
+		reqs, err := s.ListRequests(ctx, store.Filter{Statuses: []core.Status{core.StatusRequested}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var order []int64
+		for _, r := range reqs {
+			if r.ID != id {
+				order = append(order, r.ID)
+			}
+		}
+		if top {
+			order = append([]int64{id}, order...)
+		} else {
+			order = append(order, id)
+		}
+		if err := s.Move(ctx, id, core.StatusRequested, order, admin.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	drag(undated.ID, true)
+	mk("d1", core.StatusRequested, day(1))
+	column(core.StatusRequested, "d1", "undated", "d5", "d7", "d10", "d10b", "d20")
+
+	// Changing the date of a card in Requested moves it.
+	d20.NeededBy = day(6)
+	d20.Title = "d6"
+	if err := s.UpdateRequest(ctx, d20, admin.ID, "needed by"); err != nil {
+		t.Fatal(err)
+	}
+	column(core.StatusRequested, "d1", "undated", "d5", "d6", "d7", "d10", "d10b")
+	// Other edits leave a dragged card where it was put.
+	drag(d20.ID, false)
+	d20.Notes = "any color"
+	if err := s.UpdateRequest(ctx, d20, admin.ID, "notes"); err != nil {
+		t.Fatal(err)
+	}
+	column(core.StatusRequested, "d1", "undated", "d5", "d7", "d10", "d10b", "d6")
+}

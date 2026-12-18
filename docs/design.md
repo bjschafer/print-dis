@@ -100,7 +100,7 @@ create table requests (
   printer_id            bigint references printers(id),
   project               text not null default '',  -- groups requests, e.g. the parts of one build; '' for none
   external_key          text unique,             -- set by the script that filed it (sheet import, API), for re-runs
-  position              double precision not null default 0,  -- manual order within a column
+  position              double precision not null default 0,  -- order within a column (section 3)
   created_at            timestamptz not null default now(),
   updated_at            timestamptz not null default now()
 );
@@ -146,6 +146,7 @@ Notes on the choices:
 - **`printed_count` is the whole of progress tracking.** "3 of 10 printed" is enough; copies do not have individual states. Moving a request into `ready` or `delivered`, by button, drag or API, raises `printed_count` to `quantity` (recorded as a "changed printed" event): done means every copy is done. Moving it back out, or cancelling, leaves the count alone.
 - **`request_events` is both the comment thread and the audit trail.** A "needs info" exchange happens there.
 - **Projects are a plain text column**, not a table: a project is only ever a label that requests share. Only admins set or see it. It exists for builds like a Voron, whose hundred-odd parts would otherwise bury the board; the board and table filter to one project, to none, or to everything but one. The filter's value is the name, `-` for none, or `!` and the name to leave one out, so no project may be called `-` or start with `!`.
+- **Requested is in due-date order by default; dragging overrides it.** A card entering Requested (filed, moved there, or imported) goes just after the last card, in board order, due the same day or earlier, or at the top if none is; an undated card goes to the end. So a card dragged to the top stays above new ones unless they are due before every dated card. Changing the date of a card already in Requested moves it the same way. Every other column takes new cards at the end. Dragging still reorders any column, and the order sticks until that card's date changes. Firm and flexible dates count the same.
 
 ### Printer eligibility
 
