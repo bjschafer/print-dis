@@ -29,6 +29,7 @@ internal/store/storetest/  New(t): a fresh migrated database per test
 internal/web/         handlers, html/template templates, embedded static files
 internal/auth/        OIDC and sessions
 internal/spoolman/    client and cache
+internal/manyfold/    client: past prints, for the request form
 internal/preview/     link fetch and SSRF guard
 internal/printerstatus/  Moonraker and Bambuddy status polling
 internal/files/       Blobs interface, s3 and dir backends

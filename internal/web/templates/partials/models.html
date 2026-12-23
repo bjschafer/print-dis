@@ -1,0 +1,27 @@
+{{/* model_picker takes a requestFormView: search past prints and pick one.
+     Without script the Search button re-renders the form with the results. */}}
+{{define "model_picker"}}
+<fieldset class="pick model-pick">
+  <legend>Printed before?</legend>
+  <small class="muted">If you want something again, look it up here. Otherwise skip this.</small>
+  <div class="tiles" id="model-picked">
+    <label class="tile"><input type="radio" name="manyfold_id" value="" {{if not .Request.ManyfoldID}}checked{{end}}><span class="tile-text"><span class="tile-name">None of these</span></span></label>
+    {{if .Request.ManyfoldID}}{{template "model_tile" (dict "ID" .Request.ManyfoldID "Name" .Request.ManyfoldName "Checked" true)}}{{end}}
+  </div>
+  <input type="search" name="manyfold_q" value="{{with .ModelResults}}{{.Query}}{{end}}" placeholder="Search past prints by name" aria-label="Search past prints" autocomplete="off" maxlength="100" data-model-search
+    hx-get="/models/search" hx-trigger="input changed delay:300ms, search" hx-target="#model-results" hx-sync="this:replace">
+  <noscript><button name="manyfold_search" value="1" formnovalidate class="small">Search</button></noscript>
+  <div id="model-results" aria-live="polite">{{with .ModelResults}}{{template "model_results" .}}{{end}}</div>
+</fieldset>
+{{end}}
+
+{{define "model_tile"}}<label class="tile" data-name="{{.Name}}"><input type="radio" name="manyfold_id" value="{{.ID}}" {{if .Checked}}checked{{end}}><img class="model-thumb" src="/models/{{.ID}}/picture" alt="" loading="lazy"><span class="tile-text"><span class="tile-name">{{.Name}}</span></span></label>{{end}}
+
+{{/* model_results takes a modelResults. */}}
+{{define "model_results"}}
+{{- if .Down}}<p class="muted">Past prints can't be searched right now. You can file this without one.</p>
+{{- else if .Models}}<div class="tiles">{{range .Models}}{{template "model_tile" (dict "ID" .ID "Name" .Name "Checked" false)}}{{end}}</div>
+{{- if gt .Total (len .Models)}}<p class="muted">Showing {{len .Models}} of {{.Total}}. Add a word to narrow it down.</p>{{end}}
+{{- else if .Query}}<p class="muted">Nothing called “{{.Query}}”. Not every past print is in here, so describe it instead.</p>
+{{- end -}}
+{{end}}

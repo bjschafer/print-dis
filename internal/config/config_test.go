@@ -47,6 +47,9 @@ func TestFromEnv(t *testing.T) {
 		{"accent too long", with("ACCENT_COLOR", "#12345678"), "ACCENT_COLOR"},
 		{"smtp", with("SMTP_ADDR", "smtp.smtp.svc.cluster.local:25", "MAIL_FROM", "prints@example.com"), ""},
 		{"smtp without from", with("SMTP_ADDR", "smtp:25"), "MAIL_FROM"},
+		{"manyfold", with("MANYFOLD_URL", "https://models.example.com/", "MANYFOLD_CLIENT_ID", "id", "MANYFOLD_CLIENT_SECRET", "s"), ""},
+		{"manyfold without secret", with("MANYFOLD_URL", "https://models.example.com", "MANYFOLD_CLIENT_ID", "id"), "MANYFOLD_CLIENT_SECRET"},
+		{"manyfold without scheme", with("MANYFOLD_URL", "models.example.com", "MANYFOLD_CLIENT_ID", "id", "MANYFOLD_CLIENT_SECRET", "s"), "MANYFOLD_URL"},
 		{"smtp without port", with("SMTP_ADDR", "smtp", "MAIL_FROM", "prints@example.com"), "SMTP_ADDR"},
 		{"bad from", with("SMTP_ADDR", "smtp:25", "MAIL_FROM", "not an address"), "MAIL_FROM"},
 	}

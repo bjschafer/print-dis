@@ -18,7 +18,7 @@ const requestCols = `r.id, r.requester_id, r.created_by_id, r.title, r.quantity,
 	r.timing, r.notes, r.source_url, r.source_title, r.source_image_type, r.material, r.colors,
 	r.needs_multi_material, r.needs_enclosure,
 	r.size_x_mm, r.size_y_mm, r.size_z_mm, r.printer_id, r.position, r.created_at, r.updated_at,
-	r.project, r.external_key,
+	r.project, r.external_key, r.manyfold_id, r.manyfold_name,
 	u.name, coalesce(p.name, ''), (r.source_image is not null)`
 
 const requestFrom = ` from requests r join users u on u.id = r.requester_id left join printers p on p.id = r.printer_id`
@@ -30,7 +30,7 @@ func scanRequest(row pgx.Row) (*core.Request, error) {
 		&r.Timing, &r.Notes, &r.SourceURL, &r.SourceTitle, &r.SourceImageType, &r.Material, &r.Colors,
 		&r.NeedsMultiMaterial, &r.NeedsEnclosure,
 		&r.SizeX, &r.SizeY, &r.SizeZ, &r.PrinterID, &r.Position, &r.CreatedAt, &r.UpdatedAt,
-		&r.Project, &r.Key,
+		&r.Project, &r.Key, &r.ManyfoldID, &r.ManyfoldName,
 		&r.RequesterName, &r.PrinterName, &hasImage)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
@@ -227,13 +227,13 @@ func (s *Store) CreateRequest(ctx context.Context, rs ...*core.Request) error {
 				insert into requests (requester_id, created_by_id, title, quantity, printed_count, status, needed_by, timing, notes,
 					source_url, source_title, source_image, source_image_type, material, colors,
 					needs_multi_material, needs_enclosure, size_x_mm, size_y_mm, size_z_mm,
-					printer_id, project, external_key, position)
-				values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24)
+					printer_id, project, external_key, manyfold_id, manyfold_name, position)
+				values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26)
 				returning id, position, created_at, updated_at`,
 				r.RequesterID, r.CreatedByID, r.Title, r.Quantity, r.Printed, r.Status, r.NeededBy, r.Timing, r.Notes,
 				r.SourceURL, r.SourceTitle, r.SourceImage, r.SourceImageType, r.Material, colorsParam(r.Colors),
 				r.NeedsMultiMaterial, r.NeedsEnclosure, r.SizeX, r.SizeY, r.SizeZ,
-				r.PrinterID, r.Project, r.Key, pos,
+				r.PrinterID, r.Project, r.Key, r.ManyfoldID, r.ManyfoldName, pos,
 			).Scan(&r.ID, &r.Position, &r.CreatedAt, &r.UpdatedAt)
 			if err != nil {
 				return err
@@ -267,12 +267,13 @@ func (s *Store) UpdateRequest(ctx context.Context, r *core.Request, byUser int64
 			update requests set requester_id=$2, title=$3, quantity=$4, printed_count=$5, needed_by=$6, timing=$7, notes=$8,
 				source_url=$9, source_title=$10, material=$11, colors=$12,
 				needs_multi_material=$13, needs_enclosure=$14,
-				size_x_mm=$15, size_y_mm=$16, size_z_mm=$17, printer_id=$18, project=$19, updated_at=now()
+				size_x_mm=$15, size_y_mm=$16, size_z_mm=$17, printer_id=$18, project=$19,
+				manyfold_id=$20, manyfold_name=$21, updated_at=now()
 			where id=$1`,
 			r.ID, r.RequesterID, r.Title, r.Quantity, r.Printed, r.NeededBy, r.Timing, r.Notes,
 			r.SourceURL, r.SourceTitle, r.Material, colorsParam(r.Colors),
 			r.NeedsMultiMaterial, r.NeedsEnclosure,
-			r.SizeX, r.SizeY, r.SizeZ, r.PrinterID, r.Project); err != nil {
+			r.SizeX, r.SizeY, r.SizeZ, r.PrinterID, r.Project, r.ManyfoldID, r.ManyfoldName); err != nil {
 			return err
 		}
 		if redated && status == core.StatusRequested {

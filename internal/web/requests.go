@@ -222,6 +222,9 @@ type requestFormView struct {
 	Clone    *cloneView // the request the form was copied from
 	Split    bool       // file each color as its own request
 	colorQty []string   // per-color counts as posted, in the order of Request.Colors
+	// Past prints, looked up in Manyfold.
+	ModelsEnabled bool
+	ModelResults  *modelResults // a search made without script
 }
 
 // cloneView is the request a new-request form was copied from.
@@ -240,7 +243,7 @@ type cloneFile struct {
 func (s *Server) formView(r *http.Request, title string, req *core.Request, errs formErrors) (*requestFormView, error) {
 	u := auth.UserFrom(r.Context())
 	v := &requestFormView{base: s.base(r, title), Request: req, Errors: errs,
-		FilesEnabled: s.Files != nil, UploadMax: s.Config.UploadMaxBytes}
+		FilesEnabled: s.Files != nil, UploadMax: s.Config.UploadMaxBytes, ModelsEnabled: s.Models != nil}
 	if core.CanFileFor(u) {
 		var err error
 		if v.People, err = s.Store.ListUsers(r.Context()); err != nil {
@@ -252,6 +255,9 @@ func (s *Server) formView(r *http.Request, title string, req *core.Request, errs
 		if v.Projects, err = s.Store.ListProjects(r.Context()); err != nil {
 			return nil, err
 		}
+	}
+	if v.ModelsEnabled && modelSearchRequested(r) {
+		v.ModelResults = s.findModels(r.Context(), trimmed(r, "manyfold_q"))
 	}
 	s.fillFilaments(r, v)
 	return v, nil
@@ -380,6 +386,9 @@ func cloneRequest(src *core.Request, u *core.User) *core.Request {
 		SizeX:              src.SizeX,
 		SizeY:              src.SizeY,
 		SizeZ:              src.SizeZ,
+
+		ManyfoldID:   src.ManyfoldID,
+		ManyfoldName: src.ManyfoldName,
 	}
 	if core.CanFileFor(u) {
 		c.RequesterID = src.RequesterID
@@ -466,13 +475,16 @@ func (s *Server) createRequest(w http.ResponseWriter, r *http.Request) {
 	}
 	req := &core.Request{RequesterID: u.ID, CreatedByID: u.ID, Status: core.StatusRequested}
 	if src != nil {
-		// So a filament Spoolman no longer lists can be kept, as on an edit.
+		// So a filament Spoolman no longer lists can be kept, as on an edit,
+		// and the same past print without looking it up.
 		req.Colors = src.Colors
+		req.ManyfoldID, req.ManyfoldName = src.ManyfoldID, src.ManyfoldName
 	}
 	admin := core.CanFileFor(u)
 	errs := applyRequestForm(r, req, admin)
 	material := req.Material // before applyColors fills it in from the filaments
 	colorQty := s.applyColors(r, req, &errs)
+	s.applyModel(r, req, &errs)
 	reqs := []*core.Request{req}
 	if checkbox(r, "split_colors") && len(req.Colors) > 1 {
 		reqs = splitByColor(req, material, colorQty, &errs)
@@ -496,6 +508,10 @@ func (s *Server) createRequest(w http.ResponseWriter, r *http.Request) {
 	}
 	if addColorRequested(r) {
 		render(http.StatusOK, nil, 1)
+		return
+	}
+	if modelSearchRequested(r) {
+		render(http.StatusOK, nil, 0)
 		return
 	}
 	if admin && len(errs) == 0 {
@@ -647,6 +663,7 @@ type detailView struct {
 	CanUpload     bool
 	LiveByID      map[int64]liveView
 	Shelf         []shelfMatch // admins: filaments near each rough color
+	Linked        *linkedModel // the past print this request is for
 }
 
 func (s *Server) detail(w http.ResponseWriter, r *http.Request, status int, req *core.Request, errs formErrors) {
@@ -665,7 +682,7 @@ func (s *Server) detailWith(w http.ResponseWriter, r *http.Request, status int, 
 		fv.extraSlots = extraSlots
 		fv.layoutSlots()
 	}
-	v := detailView{requestFormView: *fv}
+	v := detailView{requestFormView: *fv, Linked: s.linkedModel(fv.User, req)}
 	if core.CanSeeAll(fv.User) {
 		v.Shelf = shelfMatches(req, fv.opts)
 	}
@@ -722,8 +739,13 @@ func (s *Server) updateRequest(w http.ResponseWriter, r *http.Request) {
 	before := *req
 	errs := applyRequestForm(r, req, core.CanEditAdminFields(u))
 	s.applyColors(r, req, &errs)
+	s.applyModel(r, req, &errs)
 	if addColorRequested(r) {
 		s.detailWith(w, r, http.StatusOK, req, nil, 1)
+		return
+	}
+	if modelSearchRequested(r) {
+		s.detail(w, r, http.StatusOK, req, nil)
 		return
 	}
 	if len(errs) > 0 {

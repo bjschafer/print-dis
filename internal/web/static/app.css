@@ -863,3 +863,21 @@ label.tile:hover { border-color: var(--border-strong); }
 .shelf-matches .want { margin-bottom: .35rem; font-weight: 600; }
 .shelf-matches .tiles { grid-template-columns: 1fr; }
 .shelf-matches .tile { cursor: default; }
+
+/* ---------- past prints ---------- */
+.model-pick > small { display: block; margin: -.2rem 0 .5rem; font-size: .8rem; }
+#model-picked { margin-bottom: .5rem; }
+/* "None" means something only once there is a pick to undo. */
+#model-picked:not(:has(.tile + .tile)):not(:has(~ #model-results .tile)) { display: none; }
+#model-results:not(:empty) { margin-top: .5rem; }
+#model-results p { margin: .4rem 0 0; font-size: .85rem; }
+.model-thumb {
+  flex: none; width: 3rem; height: 3rem; object-fit: cover;
+  border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--surface-2);
+}
+.model-thumb.lg { width: 6rem; height: 6rem; }
+.linked-model { display: flex; align-items: center; gap: .9rem; }
+.linked-model p { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.model-files { list-style: none; padding: 0; margin: .9rem 0 0; display: flex; flex-direction: column; gap: .35rem; font-size: .88rem; }
+.model-files a { overflow-wrap: anywhere; }
+.linked-model + p { margin: .9rem 0 0; font-size: .88rem; }

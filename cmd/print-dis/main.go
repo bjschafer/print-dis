@@ -15,6 +15,7 @@ import (
 	"github.com/bjschafer/print-dis/internal/config"
 	"github.com/bjschafer/print-dis/internal/email"
 	"github.com/bjschafer/print-dis/internal/files"
+	"github.com/bjschafer/print-dis/internal/manyfold"
 	"github.com/bjschafer/print-dis/internal/preview"
 	"github.com/bjschafer/print-dis/internal/printerstatus"
 	"github.com/bjschafer/print-dis/internal/spoolman"
@@ -68,6 +69,9 @@ func serve() error {
 	deps := web.Deps{Config: cfg, Store: st, Log: log, Files: blobs}
 	if cfg.SpoolmanURL != "" {
 		deps.Filaments = spoolman.New(cfg.SpoolmanURL)
+	}
+	if cfg.ManyfoldURL != "" {
+		deps.Models = manyfold.New(cfg.ManyfoldURL, cfg.ManyfoldClientID, cfg.ManyfoldClientSecret)
 	}
 	deps.Previewer = preview.New(preview.WithAllowHosts(cfg.PreviewAllowHosts...))
 	mon := printerstatus.New(printerstatus.Options{

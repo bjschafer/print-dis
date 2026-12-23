@@ -29,6 +29,13 @@ type Config struct {
 	SpoolmanURL       string
 	PreviewAllowHosts []string
 
+	// ManyfoldURL is the model library past prints are looked up in, as a
+	// browser reaches it; "" turns that off. The ID and secret are an OAuth
+	// application's, with the public and read scopes.
+	ManyfoldURL          string
+	ManyfoldClientID     string
+	ManyfoldClientSecret string
+
 	FilesBackend      string // "", "s3" or "dir"
 	FilesDir          string
 	S3Endpoint        string
@@ -62,6 +69,7 @@ func FromEnv(getenv func(string) string) (*Config, error) {
 		DevUser:           strings.ToLower(strings.TrimSpace(getenv("DEV_USER"))),
 		SpoolmanURL:       strings.TrimRight(getenv("SPOOLMAN_URL"), "/"),
 		PreviewAllowHosts: splitList(getenv("PREVIEW_ALLOW_HOSTS")),
+		ManyfoldURL:       strings.TrimRight(strings.TrimSpace(getenv("MANYFOLD_URL")), "/"),
 		FilesBackend:      getenv("FILES_BACKEND"),
 		FilesDir:          getenv("FILES_DIR"),
 		S3Endpoint:        getenv("S3_ENDPOINT"),
@@ -106,6 +114,15 @@ func FromEnv(getenv func(string) string) (*Config, error) {
 			c.AccentColor = h
 		} else {
 			errs = append(errs, fmt.Errorf("ACCENT_COLOR %q is not a hex color like #00ae42", raw))
+		}
+	}
+	if c.ManyfoldURL != "" {
+		if u, err := url.Parse(c.ManyfoldURL); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			errs = append(errs, fmt.Errorf("MANYFOLD_URL %q is not an http or https URL", c.ManyfoldURL))
+		}
+		c.ManyfoldClientID, c.ManyfoldClientSecret = getenv("MANYFOLD_CLIENT_ID"), getenv("MANYFOLD_CLIENT_SECRET")
+		if c.ManyfoldClientID == "" || c.ManyfoldClientSecret == "" {
+			errs = append(errs, errors.New("MANYFOLD_CLIENT_ID and MANYFOLD_CLIENT_SECRET are required when MANYFOLD_URL is set"))
 		}
 	}
 	if c.SMTPAddr != "" {

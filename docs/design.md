@@ -23,7 +23,7 @@ Those two things, plus one-click capture of a model link, are the reason to buil
 
 - Controlling printers, slicing, queueing jobs on printers, or estimating print time. Live status is read-only (section 5a).
 - Payments, quotes, or cost calculation.
-- Being a model library. Friends can attach files to a request (section 6a), but browsing, versioning and organising models stays in Manyfold.
+- Being a model library. Friends can attach files to a request (section 6a), but browsing, versioning and organising models stays in Manyfold; a request can point at a model there (section 5b).
 - Multi-tenancy. There is one queue and one owner.
 - Automatic printer assignment. The app shows which printers are eligible; a person chooses.
 
@@ -100,6 +100,8 @@ create table requests (
   printer_id            bigint references printers(id),
   project               text not null default '',  -- groups requests, e.g. the parts of one build; '' for none
   external_key          text unique,             -- set by the script that filed it (sheet import, API), for re-runs
+  manyfold_id           text not null default '',  -- the past print this is for, in Manyfold (section 5b); '' for none
+  manyfold_name         text not null default '',  -- its name when it was picked
   position              double precision not null default 0,  -- order within a column (section 3)
   created_at            timestamptz not null default now(),
   updated_at            timestamptz not null default now()
@@ -181,6 +183,9 @@ The look borrows from printer UIs like Fluidd and Bambuddy: dark by default (lig
 | `GET /files/{id}` | Download a file, subject to the same visibility as its request. |
 | `POST /files/{id}/delete` | Remove a file. |
 | `POST /files/{id}/size` | Set the request's size from a measured model file (section 6a). |
+| `GET /models/search` | Past prints matching `?manyfold_q=`, as tiles for the request form (section 5b). |
+| `GET /models/{id}/picture` | A past print's picture, relayed from Manyfold. |
+| `GET /requests/{id}/model-files` | Admin: the files of the model a request is linked to, loaded by its page. |
 | `GET /printers`, `POST /printers...` | Admin: printer list and editing, including bed dimensions and the live status source. |
 | `GET /printers/status` | Admin: the board's live status strip, polled by htmx (section 5a). |
 | `POST /printers/{id}/clear` | Admin: mark a printer's plate cleared after its last job ended (section 5a). |
@@ -229,6 +234,18 @@ Read-only status from Moonraker (the Vorons) and Bambuddy (the H2D), so the boar
 - **Admins only.** A job name can belong to someone else's request, and a camera shows the room, so requesters see none of it.
 - **Failure:** an unreachable source or a printer Bambuddy is not connected to reads as offline; one failure is logged when a printer goes offline, not every poll. Nothing else depends on it, and the app starts without either service.
 - **Not done:** counting a finished job towards `printed_count` automatically. Matching a file name to a request is guesswork; the owner still updates the count.
+
+## 5b. Past prints, from Manyfold
+
+People often want something that has been printed before, and digging the model out again is the slow part. The request form has a "Printed before?" search over the owner's Manyfold library; picking a model links the request to it. Since every print's project is filed in Manyfold by `print-vault` (in the dotfiles), the link usually leads straight to the file that was printed last time.
+
+- **Configuration:** `MANYFOLD_URL` and an OAuth application's ID and secret (Manyfold: Settings > API) with the `public` and `read` scopes. The application sees what its owner sees. With only `public` sign-in is refused, so the search cannot be narrowed that way. Off when `MANYFOLD_URL` is unset.
+- **Who sees what:** anyone signed in can search the whole library by name and see pictures, including models printed for other friends. Links into Manyfold and the list of files are for admins, since friends have no account there; print-dis relays the pictures, so friends never need to reach it.
+- **Search:** every word must match the name, caption, tag, creator, collection or a filename. Manyfold's own search leaves filenames out unless asked, so print-dis asks for each word. The API spec does not document the `q` parameter, but Manyfold's web UI uses the same one. The first 12 matches show.
+- **The link is a snapshot:** the model's ID and name are copied to the request, the name looked up by the server and never taken from the browser. It is separate from the link to a web page, so a request can have both. A clone or a split by color keeps it.
+- **On a request page** the model shows with its picture, and for admins its files, the most recently printed first (by the date `print-vault` puts in the filename). The files load after the page, so a slow Manyfold does not hold it up.
+- **Not copied:** the file stays in Manyfold, where the slicer can open it, so the request's size is not measured from it.
+- **Failure:** when Manyfold is down the search says so and requests can be filed and edited without it, including ones already linked. The access token is cached; a failed sign-in is not retried for 30 seconds, since Manyfold allows ten in three minutes.
 
 ## 6. Capturing a link
 
@@ -299,6 +316,7 @@ Plain-text notifications through an SMTP relay: in the cluster, the Postfix at `
 | `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` | Required unless `DEV_USER` is set. |
 | `ADMIN_GROUP` | Authentik group whose members are admins. |
 | `SPOOLMAN_URL` | Optional. Integration is off when unset. |
+| `MANYFOLD_URL`, `MANYFOLD_CLIENT_ID`, `MANYFOLD_CLIENT_SECRET` | Optional; all three together. The address must be one a browser can open, since links use it. Past prints are off when unset (section 5b). |
 | `PREVIEW_ALLOW_HOSTS` | Optional, comma-separated internal hosts the preview fetch may reach. |
 | `ACCENT_COLOR` | Optional hex color for the UI accent, e.g. `#3b82f6`. Default `#00ae42`. Text on it is picked black or white for contrast. |
 | `FILES_BACKEND` | `s3`, `dir`, or empty to disable uploads. |
@@ -317,6 +335,7 @@ internal/core/        types, eligibility, permission rules (pure, no IO)
 internal/web/         handlers, templates, embedded static files
 internal/auth/        OIDC and sessions
 internal/spoolman/    client and cache
+internal/manyfold/    client: search models, list files, fetch pictures
 internal/preview/     link fetch and SSRF guard
 internal/printerstatus/  Moonraker and Bambuddy polling
 internal/files/       Blobs interface, s3 and dir backends
@@ -328,7 +347,7 @@ internal/email/       SMTP sender and background queue
 
 - `internal/core` is pure and gets table-driven tests: eligibility, and every row of the permissions table in section 2.
 - Store and handler tests run against a real Postgres named by `TEST_DATABASE_URL` and are skipped when it is unset. CI provides one as a service container.
-- Spoolman, preview and printer status tests use `httptest` servers, including the failure paths. Email tests use a fake SMTP server, including a closed port and one that never answers.
+- Spoolman, Manyfold, preview and printer status tests use `httptest` servers, including the failure paths. Email tests use a fake SMTP server, including a closed port and one that never answers.
 - `make check` runs vet, `golangci-lint` and the tests. It must pass before any milestone is called done.
 
 ## 8. Deployment

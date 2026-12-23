@@ -31,6 +31,8 @@
   {{with $r.SourceTitle}}<input type="hidden" name="source_title" value="{{.}}">{{end}}
 </fieldset>
 
+{{if .ModelsEnabled}}{{template "model_picker" .}}{{end}}
+
 <fieldset class="row">
   <label class="narrow">How many?
     <input name="quantity" type="number" min="1" max="10000" value="{{if $r.Quantity}}{{$r.Quantity}}{{else}}1{{end}}">

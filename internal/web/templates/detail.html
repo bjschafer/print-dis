@@ -31,6 +31,19 @@
   </section>
   {{end}}
 
+  {{with .Linked}}
+  <section class="panel">
+    <header class="panel-head">{{template "icon" "cube"}}<h2>Printed before</h2></header>
+    <div class="panel-body">
+      <div class="linked-model">
+        {{if .Picture}}<img class="model-thumb lg" src="/models/{{.ID}}/picture" alt="">{{end}}
+        <p>{{if .URL}}<a href="{{.URL}}" rel="noopener noreferrer" target="_blank">{{.Name}}</a>{{else}}{{.Name}}{{end}}</p>
+      </div>
+      {{if .URL}}<div hx-get="/requests/{{$r.ID}}/model-files" hx-trigger="load" hx-swap="outerHTML"></div>{{end}}
+    </div>
+  </section>
+  {{end}}
+
   {{template "errors" .Errors}}
   <section class="panel">
     <header class="panel-head">{{template "icon" "sliders"}}<h2>Details</h2></header>
@@ -168,4 +181,15 @@
   {{if $c.Eligible}}<span class="muted">eligible</span>{{else}}<span class="muted">{{range $i, $x := $c.Reasons}}{{if $i}}; {{end}}{{$x}}{{end}}</span>{{end}}
   {{with index .Live $c.Printer.ID}}{{if .Printer.ID}}<span class="check-live">{{template "live_state" .}}{{if and .Known .Status.Active}} <span class="muted">{{.Status.Percent}}%{{with .Status.Remaining}} · {{left .}}{{end}}</span>{{end}}</span>{{end}}{{end}}</div>
 </li>
+{{end}}
+
+{{/* model_files is the linked model's files in Manyfold, for admins. */}}
+{{define "model_files"}}
+{{- if .Problem}}<p class="muted">{{.Problem}}</p>
+{{- else}}<ul class="model-files">
+  {{range .Files}}<li><a href="{{.URL}}" rel="noopener noreferrer" target="_blank">{{.Name}}</a></li>
+  {{else}}<li class="muted">It has no files.</li>{{end}}
+  {{if .More}}<li><a href="{{.URL}}" rel="noopener noreferrer" target="_blank">and {{.More}} more</a></li>{{end}}
+</ul>
+{{- end -}}
 {{end}}

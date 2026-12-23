@@ -43,5 +43,6 @@ func ChangedFields(a, b *Request) []string {
 	add(!eqPtr(a.SizeX, b.SizeX) || !eqPtr(a.SizeY, b.SizeY) || !eqPtr(a.SizeZ, b.SizeZ), "size")
 	add(!eqPtr(a.PrinterID, b.PrinterID), "printer")
 	add(a.Project != b.Project, "project")
+	add(a.ManyfoldID != b.ManyfoldID, "past print")
 	return slices.Clip(out)
 }

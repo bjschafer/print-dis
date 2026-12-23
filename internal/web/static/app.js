@@ -149,6 +149,31 @@
   }
   document.addEventListener("input", onPicker);
   document.addEventListener("change", onPicker);
+
+  // Past prints: the box under the search holds its results, and the one
+  // above it what is picked. Picking a result only checks it, so arrow keys
+  // can move through them; it moves up when the next search replaces them.
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && e.target.matches("[data-model-search]")) e.preventDefault();
+  });
+  document.addEventListener("change", (e) => {
+    const r = e.target;
+    if (!r.matches("#model-results input[type=radio]")) return;
+    const title = r.form.querySelector("input[name=title]");
+    // A title nobody typed follows the pick.
+    if (title && (!title.value.trim() || title.value === title.dataset.fromModel)) {
+      title.value = title.dataset.fromModel = r.closest("[data-name]").dataset.name;
+    }
+  });
+  document.addEventListener("htmx:beforeSwap", (e) => {
+    const box = e.detail.target;
+    if (!box || box.id !== "model-results") return;
+    const r = box.querySelector("input[type=radio]:checked");
+    if (!r) return;
+    const picked = document.getElementById("model-picked");
+    while (picked.children.length > 1) picked.lastElementChild.remove();
+    picked.append(r.closest("label"));
+  });
   function initPickers() { document.querySelectorAll("form").forEach((f) => { if (f.querySelector("[data-slots]")) initPicker(f); }); }
 
   // busy counts drags and posts in flight on the board; it is not swapped
@@ -430,8 +455,10 @@
   // sent asks first: links and other forms get a dialog, and closing,
   // reloading or going back get the browser's own prompt (iOS has none).
   // A form shown again with errors (data-guard-dirty) is unsaved as it is.
+  // Text left in the past-prints search box is not work to lose.
   function guardState(form) {
-    return JSON.stringify(Array.from(new FormData(form), ([k, v]) => [k, v instanceof File ? v.name : v]));
+    return JSON.stringify(Array.from(new FormData(form), ([k, v]) => [k, v instanceof File ? v.name : v])
+      .filter(([k]) => k !== "manyfold_q"));
   }
   function initGuards() {
     document.querySelectorAll("form[data-guard]").forEach((f) => saved.set(f, guardState(f)));

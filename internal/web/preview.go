@@ -79,6 +79,8 @@ type helpView struct {
 	base
 	Bookmarklet template.URL
 	BaseURL     string
+	// ModelsEnabled mentions looking up past prints.
+	ModelsEnabled bool
 	// The API panel, for admins: their tokens, and one just created, which
 	// is shown this once.
 	Tokens   []store.APIToken
@@ -87,7 +89,7 @@ type helpView struct {
 
 func (s *Server) help(w http.ResponseWriter, r *http.Request) {
 	base := strings.TrimRight(s.Config.BaseURL.String(), "/")
-	v := helpView{base: s.base(r, "Help"), Bookmarklet: bookmarklet(base), BaseURL: base}
+	v := helpView{base: s.base(r, "Help"), Bookmarklet: bookmarklet(base), BaseURL: base, ModelsEnabled: s.Models != nil}
 	if core.CanUseAPI(v.User) {
 		var err error
 		if v.Tokens, err = s.Store.ListAPITokens(r.Context(), v.User.ID); err != nil {

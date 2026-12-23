@@ -84,6 +84,14 @@ func CanSeeAll(u *User) bool { return isAdmin(u) }
 // CanUseAPI: the JSON API, and the tokens that open it, are for admins.
 func CanUseAPI(u *User) bool { return isAdmin(u) }
 
+// CanSearchModels: anyone signed in may look through past prints, by name
+// and picture, to say which one they want again.
+func CanSearchModels(u *User) bool { return u != nil }
+
+// CanOpenModels: links into Manyfold and the list of a model's files are for
+// admins; friends have no account there.
+func CanOpenModels(u *User) bool { return isAdmin(u) }
+
 // CanDownloadFile follows request visibility.
 func CanDownloadFile(u *User, r *Request) bool { return CanView(u, r) }
 

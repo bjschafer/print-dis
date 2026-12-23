@@ -156,6 +156,11 @@ type Request struct {
 	// API client), so that running it again does not file it twice.
 	Key *string
 
+	// ManyfoldID is the model in Manyfold this was printed from before, and
+	// ManyfoldName its name when it was picked; both "" for none.
+	ManyfoldID   string
+	ManyfoldName string
+
 	PrinterID *int64
 	Position  float64
 	CreatedAt time.Time

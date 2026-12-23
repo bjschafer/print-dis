@@ -84,6 +84,8 @@ type Deps struct {
 	Now func() time.Time
 	// Previewer fetches link previews; nil turns previews off.
 	Previewer Previewer
+	// Models is the library past prints are looked up in; nil turns that off.
+	Models ModelLibrary
 	// PrinterStatus gives live printer status; nil turns it off.
 	PrinterStatus StatusSource
 	// Mailer queues notification emails; nil turns email off.
@@ -162,6 +164,7 @@ func (s *Server) routes() http.Handler {
 	signedIn.HandleFunc("POST /printers/{id}", s.savePrinter)
 	s.peopleRoutes(signedIn)
 	s.fileRoutes(signedIn)
+	s.modelRoutes(signedIn)
 	s.tokenRoutes(signedIn)
 	app.Handle("/", s.Auth.RequireUser(signedIn))
 
