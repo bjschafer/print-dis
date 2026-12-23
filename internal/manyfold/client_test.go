@@ -1,6 +1,8 @@
 package manyfold
 
 import (
+	"archive/zip"
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -15,21 +17,22 @@ import (
 // calls itself by a host nobody can reach, and it answers a request for a
 // picture it does not have with the original file.
 type fake struct {
-	srv      *httptest.Server
-	signIns  int
-	refuse   bool   // sign-ins fail
-	valid    string // the token accepted; "" for whichever was issued last
-	issued   string
-	lastQ    string
-	fileType string // served for any picture
-	file     []byte
+	srv     *httptest.Server
+	signIns int
+	refuse  bool   // sign-ins fail
+	valid   string // the token accepted; "" for whichever was issued last
+	issued  string
+	lastQ   string
+	preview string            // the file set as the model's preview
+	photo   string            // the photo's type
+	files   map[string][]byte // what asking for a file's picture gets
 }
 
 const pngHead = "\x89PNG\r\n\x1a\n"
 
 func newFake(t *testing.T) *fake {
 	t.Helper()
-	f := &fake{fileType: "image/png", file: []byte(pngHead + strings.Repeat("x", 2000))}
+	f := &fake{photo: "image/png"}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /oauth/token", func(w http.ResponseWriter, r *http.Request) {
 		f.signIns++
@@ -61,22 +64,43 @@ func newFake(t *testing.T) *fake {
 			{"@id":"http://unreachable.invalid/creators/nope","name":"Not a model"}]}`))
 	}))
 	mux.HandleFunc("GET /models/abc123", api(func(w http.ResponseWriter, _ *http.Request) {
+		preview := ""
+		if f.preview != "" {
+			preview = `,"preview_file":{"@id":"http://unreachable.invalid/models/abc123/model_files/` + f.preview + `"}`
+		}
 		_, _ = w.Write([]byte(`{"name":"Shelf base","hasPart":[
-			{"@id":"http://unreachable.invalid/models/abc123/model_files/pic","name":"Photo","encodingFormat":"image/png"},
+			{"@id":"http://unreachable.invalid/models/abc123/model_files/pic","name":"Photo","encodingFormat":"` + f.photo + `"},
 			{"@id":"http://unreachable.invalid/models/abc123/model_files/raw","name":"Base","encodingFormat":"model/stl"},
 			{"@id":"http://unreachable.invalid/models/abc123/model_files/old","name":"Shelf Base   2026 10 02 101500   Trident","encodingFormat":"model/3mf"},
-			{"@id":"http://unreachable.invalid/models/abc123/model_files/new","name":"Shelf Base   2026 12 22 184621   P3c","encodingFormat":"model/3mf"}],
-			"preview_file":{"@id":"http://unreachable.invalid/models/abc123/model_files/raw"}}`))
+			{"@id":"http://unreachable.invalid/models/abc123/model_files/new","name":"Shelf Base   2026 12 22 184621   P3c","encodingFormat":"model/3mf"}]` + preview + `}`))
 	}))
-	mux.HandleFunc("GET /models/abc123/model_files/raw", api(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte(`{"encodingFormat":"model/stl","contentUrl":"http://unreachable.invalid/models/abc123/raw/shelf%20base.stl"}`))
-	}))
-	mux.HandleFunc("GET /models/abc123/model_files/raw.stl", api(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Query().Get("derivative") != "render" {
-			t.Errorf("derivative = %q", r.URL.Query().Get("derivative"))
+	// Like the real one, it only knows extensions in lower case, whatever
+	// the file on disk is called.
+	names := map[string][2]string{"pic": {"image/png", "photo.png"}, "raw": {"model/stl", "shelf%20base.STL"},
+		"old": {"model/3mf", "old.3mf"}, "new": {"model/3mf", "new.3mf"}}
+	mux.HandleFunc("GET /models/abc123/model_files/{file}", api(func(w http.ResponseWriter, r *http.Request) {
+		id, ext, isFile := strings.Cut(r.PathValue("file"), ".")
+		n, ok := names[id]
+		if !ok {
+			http.NotFound(w, r)
+			return
 		}
-		w.Header().Set("Content-Type", f.fileType)
-		_, _ = w.Write(f.file)
+		if !isFile {
+			_, _ = fmt.Fprintf(w, `{"encodingFormat":%q,"contentUrl":"http://unreachable.invalid/models/abc123/raw/%s"}`, n[0], n[1])
+			return
+		}
+		if !strings.HasSuffix(strings.ToLower(n[1]), "."+ext) {
+			w.WriteHeader(http.StatusNotAcceptable)
+			return
+		}
+		want := "render"
+		if id == "pic" {
+			want = "preview"
+		}
+		if got := r.URL.Query().Get("derivative"); got != want {
+			t.Errorf("%s: derivative = %q, want %q", id, got, want)
+		}
+		_, _ = w.Write(f.files[id])
 	}))
 	f.srv = httptest.NewServer(mux)
 	t.Cleanup(f.srv.Close)
@@ -146,23 +170,93 @@ func TestModel(t *testing.T) {
 }
 
 func TestPicture(t *testing.T) {
+	png := func(s string) []byte { return []byte(pngHead + s) }
+	stl := []byte("solid base\n" + strings.Repeat("facet ", 400))
+	tests := []struct {
+		name    string
+		preview string // file id, "" for none
+		photo   string // the photo's type
+		files   map[string][]byte
+		want    string // after the PNG header; "" for no picture
+	}{
+		{"render of the preview", "raw", "image/png", map[string][]byte{"raw": png("render"), "pic": png("photo")}, "render"},
+		{"preview is the photo", "pic", "image/png", map[string][]byte{"raw": png("render"), "pic": png("photo")}, "photo"},
+		// What print-vault uploads: no preview set, and no render.
+		{"no preview, a photo", "", "image/png", map[string][]byte{"raw": stl, "pic": png("photo")}, "photo"},
+		{"newest 3mf's plate", "", "image/tiff", map[string][]byte{
+			"new": zipOf(t, "3D/3dmodel.model", "<model/>", "Metadata/plate_2.png", pngHead+"two", "Metadata/plate_1.png", pngHead+"one"),
+			"old": zipOf(t, "Metadata/plate_1.png", pngHead+"older"), "raw": png("render")}, "one"},
+		{"3mf's cover beats its plate", "new", "image/tiff", map[string][]byte{
+			"new": zipOf(t, "Metadata/plate_1.png", pngHead+"one", "Auxiliaries/.thumbnails/thumbnail_3mf.png", pngHead+"cover")}, "cover"},
+		{"preview without a render", "raw", "image/tiff", map[string][]byte{"raw": stl, "new": zipOf(t, "Metadata/plate_1.png", pngHead+"one")}, "one"},
+		{"3mf without pictures", "", "image/tiff", map[string][]byte{"new": zipOf(t, "3D/3dmodel.model", "<model/>"), "raw": png("render")}, "render"},
+		{"3mf lying about its picture", "new", "image/tiff", map[string][]byte{"new": zipOf(t, "Metadata/plate_1.png", "<html><script>")}, ""},
+		{"broken 3mf", "new", "image/tiff", map[string][]byte{"new": []byte("PK\x03\x04 nope")}, ""},
+		{"only the model itself", "raw", "image/tiff", map[string][]byte{"raw": stl}, ""},
+		{"html", "raw", "image/tiff", map[string][]byte{"raw": []byte("<html><script>alert(1)</script></html>")}, ""},
+		{"empty", "raw", "image/tiff", map[string][]byte{"raw": {}}, ""},
+		{"too large", "raw", "image/tiff", map[string][]byte{"raw": append(png(""), make([]byte, maxPicture)...)}, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newFake(t)
+			f.preview, f.photo, f.files = tt.preview, tt.photo, tt.files
+			b, typ, err := f.client().Picture(context.Background(), "abc123")
+			if tt.want == "" {
+				if !errors.Is(err, ErrNotFound) {
+					t.Errorf("err = %v, want ErrNotFound (got %q)", err, b)
+				}
+				return
+			}
+			if err != nil || typ != "image/png" || string(b) != pngHead+tt.want {
+				t.Errorf("got %q, %q, %v; want %q", b, typ, err, tt.want)
+			}
+		})
+	}
+}
+
+// A picture is kept for a while, since getting it can mean fetching a whole
+// 3MF.
+func TestPictureKept(t *testing.T) {
 	f := newFake(t)
+	f.files = map[string][]byte{"new": zipOf(t, "Metadata/plate_1.png", pngHead+"one")}
 	c := f.client()
-	b, typ, err := c.Picture(context.Background(), "abc123")
-	if err != nil || typ != "image/png" || string(b) != string(f.file) {
-		t.Fatalf("picture: %d bytes, %q, %v", len(b), typ, err)
-	}
-	for name, file := range map[string][]byte{
-		"the model itself": []byte("solid base\n" + strings.Repeat("facet ", 400)),
-		"html":             []byte("<html><script>alert(1)</script></html>"),
-		"empty":            nil,
-		"too large":        append([]byte(pngHead), make([]byte, maxPicture)...),
-	} {
-		f.file = file
-		if _, _, err := c.Picture(context.Background(), "abc123"); !errors.Is(err, ErrNotFound) {
-			t.Errorf("%s: err = %v, want ErrNotFound", name, err)
+	now := time.Now()
+	c.now = func() time.Time { return now }
+	get := func() string {
+		b, _, err := c.Picture(context.Background(), "abc123")
+		if err != nil {
+			t.Fatal(err)
 		}
+		return strings.TrimPrefix(string(b), pngHead)
 	}
+	get()
+	f.files = map[string][]byte{"new": zipOf(t, "Metadata/plate_1.png", pngHead+"two")}
+	if got := get(); got != "one" {
+		t.Errorf("within the hour: %q", got)
+	}
+	now = now.Add(keepPicture)
+	if got := get(); got != "two" {
+		t.Errorf("later: %q", got)
+	}
+}
+
+// zipOf makes a zip of name, contents pairs.
+func zipOf(t *testing.T, kv ...string) []byte {
+	t.Helper()
+	var b bytes.Buffer
+	z := zip.NewWriter(&b)
+	for i := 0; i < len(kv); i += 2 {
+		w, err := z.Create(kv[i])
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = w.Write([]byte(kv[i+1]))
+	}
+	if err := z.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return b.Bytes()
 }
 
 func TestSignsInAgain(t *testing.T) {

@@ -15,7 +15,7 @@
 </fieldset>
 {{end}}
 
-{{define "model_tile"}}<label class="tile" data-name="{{.Name}}"><input type="radio" name="manyfold_id" value="{{.ID}}" {{if .Checked}}checked{{end}}><img class="model-thumb" src="/models/{{.ID}}/picture" alt="" loading="lazy"><span class="tile-text"><span class="tile-name">{{.Name}}</span></span></label>{{end}}
+{{define "model_tile"}}<label class="tile model-tile" data-name="{{.Name}}"><input type="radio" name="manyfold_id" value="{{.ID}}" {{if .Checked}}checked{{end}}><img class="model-thumb" src="/models/{{.ID}}/picture" alt="" loading="lazy"><span class="tile-name">{{.Name}}</span></label>{{end}}
 
 {{/* model_results takes a modelResults. */}}
 {{define "model_results"}}
