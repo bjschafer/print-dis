@@ -43,6 +43,7 @@ type Preview struct {
 type Fetcher struct {
 	client  *http.Client
 	timeout time.Duration
+	apis    siteAPIs
 }
 
 // Option adjusts a Fetcher. Production uses none except WithAllowHosts.
@@ -89,6 +90,7 @@ func New(opts ...Option) *Fetcher {
 	}
 	return &Fetcher{
 		timeout: c.timeout,
+		apis:    publicAPIs,
 		client: &http.Client{
 			Transport: tr,
 			CheckRedirect: func(req *http.Request, via []*http.Request) error {
@@ -108,8 +110,9 @@ func checkScheme(u *url.URL) error {
 	return nil
 }
 
-// Fetch reads the page at rawURL. A page that loads but whose image does not
-// still succeeds, with no image.
+// Fetch reads the page at rawURL, or asks the site's API for one that blocks
+// page fetches (sites.go). A page that loads but whose image does not still
+// succeeds, with no image.
 func (f *Fetcher) Fetch(ctx context.Context, rawURL string) (*Preview, error) {
 	u, err := url.Parse(strings.TrimSpace(rawURL))
 	if err != nil {
@@ -121,6 +124,9 @@ func (f *Fetcher) Fetch(ctx context.Context, rawURL string) (*Preview, error) {
 	ctx, cancel := context.WithTimeout(ctx, f.timeout)
 	defer cancel()
 
+	if lookup := f.siteLookup(u); lookup != nil {
+		return lookup(ctx)
+	}
 	res, err := f.get(ctx, u.String(), "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8")
 	if err != nil {
 		return nil, err

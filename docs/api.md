@@ -117,7 +117,7 @@ Files a request. Only `title` is required.
 | `needed_by` | string | Optional, `YYYY-MM-DD`. |
 | `timing` | string | `firm`, `flexible` or `whenever` (the default). |
 | `notes` | string | Optional. |
-| `source_url` | string | Optional. An `http` or `https` link to the model. |
+| `source_url` | string | Optional. An `http` or `https` link to the model. The server fetches its picture before replying, which can take up to ten seconds; a link without one is filed all the same. |
 | `material` | string | Optional, such as `ABS` or `PETG`. Upper-cased. Empty means any material. When it is empty and colors name Spoolman filaments, it is taken from them. |
 | `colors` | array | Optional, at most 8. Each entry is `{"rough": "red"}`, `{"hex": "#1e66d0"}` or `{"filament_id": 12}`, optionally with `"note"`, or just `{"note": "glow in the dark"}`. A filament's name and color come from Spoolman. |
 | `needs_enclosure` | boolean | Defaults to true when the material is ABS, ASA, PC or PA (including variants like `ABS-GF`). |

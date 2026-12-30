@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/url"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/bjschafer/print-dis/internal/auth"
 	"github.com/bjschafer/print-dis/internal/core"
+	"github.com/bjschafer/print-dis/internal/preview"
 )
 
 // owner returns the DEV_USER admin, signing the harness client in as them.
@@ -290,4 +292,39 @@ func TestProjectFilterOnBoard(t *testing.T) {
 	}
 	_, body := h.get("/requests?sort=project")
 	h.mustContain(body, "<td>Voron Trident</td>")
+}
+
+func TestAPICreateFetchesPicture(t *testing.T) {
+	h := newHarness(t)
+	tok := h.token(h.owner())
+	img := testPNG(t)
+	fp := &fakePreviewer{p: &preview.Preview{Title: "Site's title", Image: img, ImageType: "image/png"}}
+	h.s.Previewer = fp
+
+	link := "https://www.printables.com/model/42"
+	body := map[string]any{"title": "Clip", "source_url": link, "key": "clip"}
+	var got apiRequestJSON
+	if code, _, raw := h.api("POST", "/api/v1/requests", tok, body, &got); code != http.StatusCreated || got.Title != "Clip" {
+		t.Fatalf("create: %d %s", code, raw)
+	}
+	if code, pic := h.get("/requests/" + itoa(got.ID) + "/image"); code != http.StatusOK || pic != string(img) {
+		t.Errorf("image: %d, %d bytes", code, len(pic))
+	}
+
+	// Nothing is fetched for a re-run, a refused request or one with no link.
+	h.api("POST", "/api/v1/requests", tok, body, nil)
+	h.api("POST", "/api/v1/requests", tok, map[string]any{"title": "", "source_url": link}, nil)
+	h.api("POST", "/api/v1/requests", tok, map[string]any{"title": "No link"}, nil)
+	if n := fp.calls.Load(); n != 1 {
+		t.Errorf("fetched %d times, want 1", n)
+	}
+
+	// A site that will not answer does not stop the request.
+	h.s.Previewer = &fakePreviewer{err: errors.New("403 from model site")}
+	if code, _, raw := h.api("POST", "/api/v1/requests", tok, map[string]any{"title": "Blocked", "source_url": link}, &got); code != http.StatusCreated {
+		t.Fatalf("blocked site: %d %s", code, raw)
+	}
+	if code, _ := h.get("/requests/" + itoa(got.ID) + "/image"); code != http.StatusNotFound {
+		t.Errorf("blocked site image: %d", code)
+	}
 }

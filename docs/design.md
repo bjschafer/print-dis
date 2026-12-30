@@ -254,6 +254,7 @@ The goal is to replace "leave the tab open" with one click.
 
 - **Bookmarklet:** opens `/requests/new?url=<current page>` in a new tab. It rides the existing session, so there are no API tokens.
 - **Preview fetch:** the server requests the URL, reads the Open Graph title and image, and prefills the form. The thumbnail is downloaded, capped at 512 KiB, and stored on the request.
+- **Printables and MakerWorld** answer a server's page fetch with a browser check, so a link to a model there is looked up in the site's public API instead (`internal/preview/sites.go`). Neither API is documented, so expect one to change someday; it then fails like any other site.
 - **Failure is normal.** Some model sites block non-browser clients. When the fetch fails, the form opens with just the URL and the user types a title.
 - **SSRF guard:** only `http` and `https`; resolve the host and refuse loopback, link-local and private addresses, checking again after redirects. A configured allowlist (`PREVIEW_ALLOW_HOSTS`) exempts named internal hosts such as the Manyfold instance.
 
@@ -282,7 +283,7 @@ So a script can file and track requests: the motivating case is walking the Voro
 - **Bearer tokens, never cookies.** The API is mounted outside the session middleware and authenticates only by `Authorization: Bearer`. A browser cannot be made to send that header cross-site, so there is no CSRF token; a signed-in admin's cookie gets a 401.
 - **Routes**, all JSON, errors as `{"error": "a plain sentence"}`:
   - `GET /api/v1/requests`, filtered by `project`, `key` and repeated `status`.
-  - `POST /api/v1/requests`: file one. It is checked by the same code as the request form, by encoding the JSON as the form's fields, so the rules cannot drift and a Spoolman filament's label and color still come from Spoolman. Unknown fields are refused, so a misspelling is an error. "Needs an enclosure" defaults from the material and "multi-material" from having two or more colors, as the form pre-ticks them; an explicit `false` wins.
+  - `POST /api/v1/requests`: file one. It is checked by the same code as the request form, by encoding the JSON as the form's fields, so the rules cannot drift and a Spoolman filament's label and color still come from Spoolman. Unknown fields are refused, so a misspelling is an error. "Needs an enclosure" defaults from the material and "multi-material" from having two or more colors, as the form pre-ticks them; an explicit `false` wins. The picture for a `source_url` is always fetched (section 6), since a script has no preview to approve; the title never comes from the page.
   - `GET /api/v1/requests/{id}`, and `GET .../files`.
   - `POST .../files?name=part.stl` with the file as the raw body: the same type and size limits, and the same measuring and sizing, as a browser upload.
   - `POST .../status` with `{"status": ...}`, and `POST .../printed` with `{"printed": n}`. Setting what is already there answers 200 and records nothing.

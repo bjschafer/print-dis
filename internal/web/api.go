@@ -332,6 +332,9 @@ func (s *Server) apiCreateRequest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if req.SourceURL != nil {
+		s.attachThumbnail(r, req)
+	}
 	err := s.Store.CreateRequest(ctx, req)
 	if errors.Is(err, store.ErrDuplicate) && in.Key != nil && s.apiExisting(w, r, *in.Key) {
 		return // filed by a concurrent call with the same key
